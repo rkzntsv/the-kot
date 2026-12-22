@@ -289,6 +289,8 @@ final class KeyboardMonitor {
 
         case Key.returnKey, Key.enter, Key.tab:
             let swallowed = buffer.isEmpty ? false : finishWord(event: event, trailing: nil)
+            logShownLastWord()
+            if keyCode != Key.tab { DebugLog.endSentence() }
             lastWord = []
             lastWordTrailingSpaces = 0
             // After Enter the cursor is on a new line (or the message is sent), so the replacement can't be undone.
@@ -319,6 +321,7 @@ final class KeyboardMonitor {
                     }
                     currentWordContext = leftContext
                     lastLearned = nil
+                    logShownLastWord()
                     lastWord = []
                     lastWordTrailingSpaces = 0
                     wordState = .untouched
@@ -369,7 +372,10 @@ final class KeyboardMonitor {
         other.select()
         onLayoutChanged?()
         wordState = .switchedWhileTyping(fromLayoutID: current.id, preceding: preceding)
-        if preceding != nil { currentWordContext = .language(other.language) }
+        if let preceding {
+            currentWordContext = .language(other.language)
+            DebugLog.replaceLastShownWord(with: preceding.converted)
+        }
         return true
     }
 
@@ -467,6 +473,7 @@ final class KeyboardMonitor {
                     // The start looked like the other language, but the whole word is in the original one.
                     pressBackspace(times: shown.count + (preceding?.length ?? 0))
                     type((preceding.map { $0.original + " " } ?? "") + original)
+                    if let preceding { DebugLog.replaceLastShownWord(with: preceding.original) }
                     if let copy = event.copy() { post(copy) }
                     from.select()
                     onLayoutChanged?()
@@ -543,6 +550,7 @@ final class KeyboardMonitor {
         let preceding = precedingWordChange(from: current, to: other)
         pressBackspace(times: typed.count + (preceding?.length ?? 0))
         type((preceding.map { $0.converted + " " } ?? "") + converted)
+        if let preceding { DebugLog.replaceLastShownWord(with: preceding.converted) }
         if let copy = event.copy() { post(copy) }
 
         other.select()
@@ -672,6 +680,12 @@ final class KeyboardMonitor {
         return stemConverted + tail
     }
 
+    /// The last word can't change any more: a new word started, or Enter / a click ended the text.
+    private func logShownLastWord() {
+        guard DebugLog.isEnabled, let layout = lastWordLayoutID.flatMap(layouts.layout(id:)) else { return }
+        DebugLog.shownWord(layout.text(for: lastWord))
+    }
+
     // MARK: - Manual conversion
 
     private func convertManually() {
@@ -680,6 +694,9 @@ final class KeyboardMonitor {
             lastAutoConversion = nil
             pressBackspace(times: auto.converted.count + auto.trailing.count)
             type(auto.original + auto.trailing)
+            // "шт english" → "in english" undone: the word before is "шт" again.
+            let originalWords = auto.original.split(separator: " ")
+            if originalWords.count == 2 { DebugLog.replaceLastShownWord(with: String(originalWords[0])) }
             settings.addException(auto.word)
             // If the replacement came from a learned word, that word was wrong: forget it. When only the word
             // before was fixed ("шт english"), the last word was typed as is and stays learned.
@@ -708,6 +725,7 @@ final class KeyboardMonitor {
                 // Undo the switch made while typing, including the short word converted with it.
                 pressBackspace(times: current.text(for: buffer).count + (preceding?.length ?? 0))
                 type((preceding.map { $0.original + " " } ?? "") + other.text(for: buffer))
+                if let preceding { DebugLog.replaceLastShownWord(with: preceding.original) }
                 wordState = .revertedByUser
             } else {
                 DebugLog.flag("Option fixed a word being typed (missed?) \(current.text(for: buffer).debugDescription) → \(other.text(for: buffer).debugDescription)")
@@ -835,6 +853,11 @@ final class KeyboardMonitor {
 
     func resetAll() {
         if !buffer.isEmpty || !lastWord.isEmpty { DebugLog.write("reset context") }
+        if DebugLog.isEnabled {
+            logShownLastWord()
+            if let current = layouts.current { DebugLog.shownWord(current.text(for: buffer)) }
+            DebugLog.endSentence()
+        }
         buffer = []
         lastWord = []
         lastWordTrailingSpaces = 0
