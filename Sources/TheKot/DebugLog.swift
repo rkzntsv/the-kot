@@ -1,6 +1,7 @@
 import Foundation
 
 /// Optional trace of the decisions, for troubleshooting. Off by default because it records typed words.
+/// The files are readable by the owner only.
 /// Enable: `defaults write local.layoutswitcher debugLog -bool true`, then restart the app.
 /// Output: ~/Library/Logs/TheKot.log (the previous 5 MB go to TheKot.old.log).
 /// Lines starting with "⚑" mark likely mistakes: undone fixes, manual fixes, Backspace right after a fix.
@@ -109,8 +110,9 @@ enum DebugLog {
 
     private static func open(_ url: URL = url) -> FileHandle? {
         if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         let handle = try? FileHandle(forWritingTo: url)
         _ = try? handle?.seekToEnd()
         return handle

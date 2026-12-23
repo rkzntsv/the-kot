@@ -222,7 +222,6 @@ final class KeyboardMonitor {
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
-        DebugLog.write("key \(keyCode) flags=\(String(flags.rawValue, radix: 16)) layout=\(layouts.current?.id ?? "?")")
 
         if !flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty {
             // ⌃⌥A / ⌃⌥T / ⌃⌥O toggle the modes from anywhere; the keystroke is swallowed.

@@ -36,7 +36,8 @@ IDENTITY="LayoutSwitcher Local Signing"
 if ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
     ./setup-signing.sh
 fi
-codesign --force --sign "$IDENTITY" "$APP"
+# Hardened runtime: no other code can be loaded into the app and use its keyboard permission.
+codesign --force --options runtime --sign "$IDENTITY" "$APP"
 
 echo "Built $APP $VERSION"
 echo "Install or update: ./install.sh"
