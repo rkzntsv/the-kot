@@ -28,6 +28,8 @@ final class KeyboardMonitor {
     private var wordState: WordState = .untouched
 
     private var optionTapCandidate = false
+    /// Backspace after a switch is flagged once, not for every erased letter.
+    private var backspaceFlagged = false
     private var optionDownTime: TimeInterval = 0
     /// A word typed right before the current one ("f" in "f ghbdtn", "herb" in "herb мой"), fixed together with it.
     private var precedingWord: PrecedingWord?
@@ -46,7 +48,7 @@ final class KeyboardMonitor {
     /// (Spotlight) instead of switching the layout, and the typing context belongs to another text field.
     private var layoutBeforeSwitchShortcut: String?
     /// Word learned by the last Option tap; forgotten if the user immediately converts it back.
-    private var lastLearned: String?
+    private var lastLearned: [String] = []
 
     private enum Context: Equatable {
         /// Beginning of the text, a new line or after ".", "!", "?".
@@ -255,12 +257,14 @@ final class KeyboardMonitor {
         if keyCode == Key.delete {
             if let auto = lastAutoConversion {
                 DebugLog.flag("backspace right after auto-fix \(auto.original.debugDescription) → \(auto.converted.debugDescription)")
-            } else if case .switchedWhileTyping(let fromLayoutID, _) = wordState,
+            } else if case .switchedWhileTyping(let fromLayoutID, _) = wordState, !backspaceFlagged,
                       let current = layouts.current, let from = layouts.layout(id: fromLayoutID) {
+                backspaceFlagged = true
                 DebugLog.flag("backspace after mid-word switch \(from.text(for: buffer).debugDescription) → \(current.text(for: buffer).debugDescription)")
             }
         }
         lastAutoConversion = nil
+        if keyCode != Key.delete { backspaceFlagged = false }
 
         switch keyCode {
         case Key.delete:
@@ -319,7 +323,7 @@ final class KeyboardMonitor {
                         precedingWord = nil
                     }
                     currentWordContext = leftContext
-                    lastLearned = nil
+                    lastLearned = []
                     logShownLastWord()
                     lastWord = []
                     lastWordTrailingSpaces = 0
@@ -651,7 +655,9 @@ final class KeyboardMonitor {
         let typed = current.text(for: word)
         let converted = other.text(for: word)
         if detector.shouldConvert(typed: typed, typedLanguage: current.language,
-                                  alternative: converted, alternativeLanguage: other.language) {
+                                  alternative: converted, alternativeLanguage: other.language)
+            || detector.isMistypedUnit(typed: typed, typedLanguage: current.language,
+                                       alternative: converted, alternativeLanguage: other.language) {
             return converted
         }
         // A rare word that is a frequent short word in the other layout: "tot" → "еще", "ye" → "ну", "шт" → "in".
@@ -675,6 +681,8 @@ final class KeyboardMonitor {
         let stemConverted = other.text(for: stem)
         guard detector.shouldConvert(typed: current.text(for: stem), typedLanguage: current.language,
                                      alternative: stemConverted, alternativeLanguage: other.language)
+            || detector.isMistypedUnit(typed: current.text(for: stem), typedLanguage: current.language,
+                                       alternative: stemConverted, alternativeLanguage: other.language)
         else { return nil }
         return stemConverted + tail
     }
@@ -727,9 +735,10 @@ final class KeyboardMonitor {
                 if let preceding { DebugLog.replaceLastShownWord(with: preceding.original) }
                 wordState = .revertedByUser
             } else {
-                DebugLog.flag("Option fixed a word being typed (missed?) \(current.text(for: buffer).debugDescription) → \(other.text(for: buffer).debugDescription)")
+                let fixed = Self.convert(buffer, from: current, to: other)
+                DebugLog.flag("Option fixed a word being typed (missed?) \(current.text(for: buffer).debugDescription) → \(fixed.debugDescription)")
                 pressBackspace(times: current.text(for: buffer).count)
-                type(other.text(for: buffer))
+                type(fixed)
                 // A second tap takes the first one back: nothing to learn then.
                 if case .convertedByUser = wordState { wordState = .manual } else { wordState = .convertedByUser }
             }
@@ -740,7 +749,7 @@ final class KeyboardMonitor {
             guard let target = layouts.counterpart(of: source) else { return }
             let spaces = String(repeating: " ", count: lastWordTrailingSpaces)
             pressBackspace(times: source.text(for: lastWord).count + lastWordTrailingSpaces)
-            type(target.text(for: lastWord) + spaces)
+            type(Self.convert(lastWord, from: source, to: target) + spaces)
             lastWordLayoutID = target.id
             lastWordTouched = true
             if target.id == lastWordTypedLayoutID {
@@ -748,9 +757,9 @@ final class KeyboardMonitor {
                 DebugLog.flag("Option undid fix of the last word \(source.text(for: lastWord).debugDescription) → \(target.text(for: lastWord).debugDescription)")
                 if lastWordAutoConverted { settings.addException(target.text(for: lastWord)) }
                 settings.forget(Self.wordCore(source.text(for: lastWord)))
-                lastLearned = nil
+                lastLearned = []
             } else {
-                DebugLog.flag("Option fixed the last word (missed?) \(source.text(for: lastWord).debugDescription) → \(target.text(for: lastWord).debugDescription)")
+                DebugLog.flag("Option fixed the last word (missed?) \(source.text(for: lastWord).debugDescription) → \(Self.convert(lastWord, from: source, to: target).debugDescription)")
                 settings.removeException(source.text(for: lastWord))
                 learn(target.text(for: lastWord), language: target.language)
             }
@@ -759,20 +768,35 @@ final class KeyboardMonitor {
         onLayoutChanged?()
     }
 
+    /// The keys in the other layout, except for "." and "," between digits: "14.51%" → "14.51$", not "14&51$".
+    private static func convert(_ strokes: [KeyStroke], from source: KeyboardLayout, to target: KeyboardLayout) -> String {
+        let typed = strokes.map { source.character(for: $0) ?? "" }
+        return strokes.indices.map { index in
+            let character = typed[index]
+            if [".", ","].contains(character), index > 0, index < strokes.count - 1,
+               typed[index - 1].allSatisfy(\.isNumber), typed[index + 1].allSatisfy(\.isNumber),
+               !typed[index - 1].isEmpty, !typed[index + 1].isEmpty {
+                return character
+            }
+            return target.character(for: strokes[index]) ?? ""
+        }.joined()
+    }
+
     /// Remembers a word the user fixed by hand, so next time it is fixed automatically ("ltgkjq" → "деплой").
     /// Pressing Option again right away means "changed my mind": the word is forgotten and nothing new is learned,
     /// otherwise the original nonsense ("лгиуктуеуы") would be remembered as a real word.
     private func learn(_ text: String, language: String) {
-        if let lastLearned {
-            settings.forget(lastLearned)
-            self.lastLearned = nil
+        if !lastLearned.isEmpty {
+            lastLearned.forEach(settings.forget)
+            lastLearned = []
             return
         }
-        let core = Self.wordCore(text)
-        guard core.count >= 2, core.allSatisfy({ $0.isLetter || $0 == "-" }),
-              !detector.isText(core, language: language) else { return }
-        settings.learn(core)
-        lastLearned = core
+        // An address or an identifier is learned part by part: "rkzntsv@gmail.com" → "rkzntsv", "gmail".
+        let parts = Self.wordCore(text).split { !$0.isLetter && $0 != "-" }.map(String.init)
+        for part in parts where part.count >= 2 && !detector.isText(part, language: language) {
+            settings.learn(part)
+            lastLearned.append(part)
+        }
     }
 
     private static func wordCore(_ text: String) -> String {
@@ -852,6 +876,10 @@ final class KeyboardMonitor {
 
     func resetAll() {
         if !buffer.isEmpty || !lastWord.isEmpty { DebugLog.write("reset context") }
+        // Converted with Option and then left with a click or a shortcut: still a word to learn.
+        if case .convertedByUser = wordState, !buffer.isEmpty, let current = layouts.current {
+            learn(current.text(for: buffer), language: current.language)
+        }
         if DebugLog.isEnabled {
             logShownLastWord()
             if let current = layouts.current { DebugLog.shownWord(current.text(for: buffer)) }
@@ -870,7 +898,7 @@ final class KeyboardMonitor {
         lastWordTypedLayoutID = nil
         lastWordAutoConverted = false
         layoutBeforeSwitchShortcut = nil
-        lastLearned = nil
+        lastLearned = []
     }
 
     private var isFrontmostAppExcluded: Bool {

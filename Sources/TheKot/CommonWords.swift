@@ -69,6 +69,14 @@ enum CommonWords {
         ],
     ]
 
+    /// Units written right after a number: "32px", "5G", "10кг".
+    static let units: [String: Set<String>] = [
+        "en": ["px", "pt", "em", "rem", "vh", "vw", "dp", "ms", "s", "g", "k", "m", "kb", "mb", "gb", "tb",
+               "hz", "khz", "mhz", "ghz", "fps", "mp", "x", "p"],
+        "ru": ["к", "м", "г", "т", "л", "р", "ч", "с", "в", "д", "кг", "км", "см", "мм", "мл", "кб", "мб", "гб", "тб",
+               "шт", "руб", "мин", "сек", "млн", "млрд", "тыс", "гц", "кв", "лет", "го", "й", "х"],
+    ]
+
     /// Real words and abbreviations that look like a word typed in the other layout but are written as is.
     /// Never converted: "ctx" ≠ "сеч", "next" ≠ "туче", "рук" ≠ "her", "щя" ≠ "oz".
     static let keepAsIs: Set<String> = [

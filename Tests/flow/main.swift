@@ -133,6 +133,16 @@ let cases: [(input: String, start: String, want: String)] = [
     ("шт ⌥", "ru", "шт "),
     ("RU b EN ⌥", "en", "RU b EN "),
     ("ящтф ⌥", "ru", "ящтф "),
+    // Numbers with units, identifiers, words that look like names in the other language.
+    ("32зч ", "ru", "32px "),
+    ("5П ", "ru", "5G "),
+    ("10кг ", "ru", "10кг "),
+    ("220в ", "ru", "220в "),
+    ("рще_ещгкы ", "ru", "hot_tours "),
+    ("еуфь ", "ru", "team "),
+    ("вуефшды ", "ru", "details "),
+    // Option keeps the number: "." between digits stays.
+    ("14.51%⌥", "ru", "14.51$"),
 ]
 
 /// Same, with "switch while typing" off: only word boundaries decide.
@@ -153,8 +163,9 @@ let learning: [(input: String, start: String, learned: [String], exception: Stri
     ("ghbd⌥⌥ ", "en", [], nil),
     ("cf,nfcrf  ⌥", "en", ["сабтаска"], nil),
     ("cf,nfcrf  ⌥⌥", "en", [], nil),
+    ("клятеым\"пьфшдюсщь⌥ ", "ru", ["rkzntsv"], nil),
 ]
-let watched = ["ghbdtn", "ghbd", "прив", "сабтаска", "cf,nfcrf"]
+let watched = ["ghbdtn", "ghbd", "прив", "сабтаска", "cf,nfcrf", "rkzntsv"]
 
 MainActor.assumeIsolated {
     let layouts = KeyboardLayouts()

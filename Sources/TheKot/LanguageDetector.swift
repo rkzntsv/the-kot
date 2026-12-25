@@ -14,6 +14,13 @@ final class LanguageDetector {
 
     /// Returns true when `typed` looks wrong for `typedLanguage` while `alternative` is a real word in `alternativeLanguage`.
     func shouldConvert(typed: String, typedLanguage: String, alternative: String, alternativeLanguage: String) -> Bool {
+        if let (typed, alternative) = Self.withoutSharedLead(typed, alternative) {
+            return shouldConvert(typed: typed, typedLanguage: typedLanguage, alternative: alternative, alternativeLanguage: alternativeLanguage)
+        }
+        if let parts = Self.snakeCaseParts(typed, alternative) {
+            return parts.allSatisfy { isText($0.alternative, language: alternativeLanguage) }
+                && !parts.contains { isText($0.typed, language: typedLanguage) }
+        }
         let typedCore = core(of: typed)
         let alternativeCore = core(of: alternative)
         guard
@@ -45,6 +52,10 @@ final class LanguageDetector {
 
     /// Mid-word check: no word in `typedLanguage` starts with `typed`, while words in `alternativeLanguage` start with `alternative`.
     func shouldConvertPrefix(typed: String, typedLanguage: String, alternative: String, alternativeLanguage: String) -> Bool {
+        if let (typed, alternative) = Self.withoutSharedLead(typed, alternative) {
+            return typed.count >= 2
+                && shouldConvertPrefix(typed: typed, typedLanguage: typedLanguage, alternative: alternative, alternativeLanguage: alternativeLanguage)
+        }
         let lowercased = typed.lowercased()
         guard
             !typed.contains(where: \.isNumber),
@@ -57,6 +68,35 @@ final class LanguageDetector {
         // A typo in the right layout can look like the start of a word in the other one ("rhei" for "thei" → "круш").
         // If the typed start is one letter away from the start of a real word, wait for the whole word instead.
         return !looksLikeTypoOfPrefix(typed, language: typedLanguage)
+    }
+
+    /// A number with a unit typed in the wrong layout: "32зч" → "32px", "5П" → "5G". The unit must be a known one
+    /// in the other language and not one in the typed language ("5кг", "10к" stay).
+    func isMistypedUnit(typed: String, typedLanguage: String, alternative: String, alternativeLanguage: String) -> Bool {
+        let digits = typed.prefix { $0.isNumber }
+        guard !digits.isEmpty, alternative.hasPrefix(digits) else { return false }
+        let typedUnit = typed.dropFirst(digits.count).lowercased()
+        let alternativeUnit = alternative.dropFirst(digits.count).lowercased()
+        guard !typedUnit.isEmpty, typedUnit.allSatisfy(\.isLetter), alternativeUnit.allSatisfy(\.isLetter) else { return false }
+        return CommonWords.units[alternativeLanguage]?.contains(alternativeUnit) == true
+            && CommonWords.units[typedLanguage]?.contains(typedUnit) != true
+    }
+
+    /// "/ьсз" and "/mcp" start with the same "/": the check is about the rest.
+    private static func withoutSharedLead(_ typed: String, _ alternative: String) -> (String, String)? {
+        let shared = zip(typed, alternative).prefix { $0 == $1 && "/#@~$-".contains($0) }.count
+        guard shared > 0 else { return nil }
+        return (String(typed.dropFirst(shared)), String(alternative.dropFirst(shared)))
+    }
+
+    /// "рще_ещгкы" / "hot_tours": "_" is the same key in both layouts, so the parts are checked one by one.
+    private static func snakeCaseParts(_ typed: String, _ alternative: String) -> [(typed: String, alternative: String)]? {
+        guard typed.contains("_"), typed.filter({ $0 == "_" }).count == alternative.filter({ $0 == "_" }).count else { return nil }
+        let typedParts = typed.split(separator: "_").map(String.init)
+        let alternativeParts = alternative.split(separator: "_").map(String.init)
+        guard typedParts.count >= 2, typedParts.count == alternativeParts.count,
+              zip(typedParts, alternativeParts).allSatisfy({ $0.count == $1.count && $0.count >= 2 }) else { return nil }
+        return Array(zip(typedParts, alternativeParts)).map { (typed: $0, alternative: $1) }
     }
 
     /// Whether a word switched while typing turned out wrong: it ended as nonsense, while the same keys make a word
@@ -131,7 +171,11 @@ final class LanguageDetector {
             in: word, language: spellLanguage, inSpellDocumentWithTag: 0
         ) ?? []
         // Only guesses at least as long as the prefix: "ghbd" → "hbd" is an abbreviation, not the word being typed.
+        // A name of the same length doesn't count for a lowercase start: "еуфь" is not "Руфь", it is "team".
         return guesses.contains { guess in
+            if prefix.first?.isLowercase == true, guess.first?.isUppercase == true, guess.count == prefix.count {
+                return false
+            }
             let guess = guess.lowercased()
             guard guess.count >= word.count else { return false }
             return Self.editDistance(word, String(guess.prefix(word.count))) <= 1 || Self.editDistance(word, guess) <= 1
