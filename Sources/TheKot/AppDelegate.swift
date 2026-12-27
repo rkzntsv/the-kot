@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = Settings.shared
     private let hud = HUD()
     private let updater = Updater()
+    private let appLayouts = AppLayouts()
     private var statusItem: NSStatusItem!
     private var permissionTimer: Timer?
 
@@ -34,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         updater.onChange = { [weak self] in self?.updaterChanged() }
+        appLayouts.onLayoutChanged = { [weak self] in self?.updateTitle() }
+        appLayouts.start()
 
         updateTitle()
         startMonitor(prompt: true)
@@ -151,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             excluded.representedObject = id
             excluded.state = settings.isExcluded(id) ? .on : .off
             menu.addItem(excluded)
+            menu.addItem(appLayoutItem(id: id, name: app.localizedName ?? id))
         }
 
         menu.addItem(.separator())
@@ -189,6 +193,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(item("Выйти", #selector(quit), key: "q"))
+    }
+
+    /// "Раскладка в «VS Code»": the last used one, or always English / Russian there.
+    private func appLayoutItem(id: String, name: String) -> NSMenuItem {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        let pinned = settings.pinnedLayout(for: id)
+        let remember = item("Запоминать раскладку во всех программах", #selector(toggleRememberLayoutInApps))
+        remember.state = settings.rememberLayoutInApps ? .on : .off
+        let options: [(String, String?)] = [
+            (settings.rememberLayoutInApps ? "Как в прошлый раз" : "Не менять", nil),
+            ("Всегда английская", "en"),
+            ("Всегда русская", "ru"),
+        ]
+        for (title, language) in options {
+            let option = item(title, #selector(setAppLayout(_:)))
+            option.representedObject = [id, language ?? ""]
+            option.state = pinned == language ? .on : .off
+            submenu.addItem(option)
+        }
+        submenu.addItem(.separator())
+        submenu.addItem(remember)
+        let parent = NSMenuItem(title: "Раскладка в «\(name)»", action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
+    }
+
+    @objc private func setAppLayout(_ sender: NSMenuItem) {
+        guard let values = sender.representedObject as? [String], values.count == 2 else { return }
+        settings.setPinnedLayout(values[1].isEmpty ? nil : values[1], for: values[0])
+    }
+
+    @objc private func toggleRememberLayoutInApps() {
+        settings.rememberLayoutInApps.toggle()
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "", modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {

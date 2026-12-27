@@ -14,6 +14,9 @@ final class Settings {
         static let learnedWords = "learnedWords"
         static let excludedApps = "excludedApps"
         static let defaultsVersion = "defaultsVersion"
+        static let rememberLayoutInApps = "rememberLayoutInApps"
+        static let lastAppLayouts = "lastAppLayouts"
+        static let pinnedAppLayouts = "pinnedAppLayouts"
     }
 
     /// Terminals and code editors: typing there is mostly commands and identifiers, not prose.
@@ -43,6 +46,7 @@ final class Settings {
             Key.autoSwitch: true,
             Key.switchWhileTyping: true,
             Key.fixTypos: true,
+            Key.rememberLayoutInApps: true,
             Key.excludedApps: Array(Self.defaultExcludedApps),
         ])
         exceptions = Set(defaults.stringArray(forKey: Key.exceptions) ?? [])
@@ -131,6 +135,36 @@ final class Settings {
     func clearLearnedWords() {
         learnedWords = []
         save(learnedWords, Key.learnedWords)
+    }
+
+    // MARK: Layout per app
+
+    /// Switching to an app brings back the layout last used in it.
+    var rememberLayoutInApps: Bool {
+        get { defaults.bool(forKey: Key.rememberLayoutInApps) }
+        set { defaults.set(newValue, forKey: Key.rememberLayoutInApps) }
+    }
+
+    func lastLayout(for bundleID: String) -> String? {
+        (defaults.dictionary(forKey: Key.lastAppLayouts) as? [String: String])?[bundleID]
+    }
+
+    func setLastLayout(_ language: String, for bundleID: String) {
+        var layouts = defaults.dictionary(forKey: Key.lastAppLayouts) as? [String: String] ?? [:]
+        guard layouts[bundleID] != language else { return }
+        layouts[bundleID] = language
+        defaults.set(layouts, forKey: Key.lastAppLayouts)
+    }
+
+    /// A layout chosen for the app in the menu ("en", "ru"): always used there, whatever was used last.
+    func pinnedLayout(for bundleID: String) -> String? {
+        (defaults.dictionary(forKey: Key.pinnedAppLayouts) as? [String: String])?[bundleID]
+    }
+
+    func setPinnedLayout(_ language: String?, for bundleID: String) {
+        var layouts = defaults.dictionary(forKey: Key.pinnedAppLayouts) as? [String: String] ?? [:]
+        layouts[bundleID] = language
+        defaults.set(layouts, forKey: Key.pinnedAppLayouts)
     }
 
     // MARK: Excluded apps
