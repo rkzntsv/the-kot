@@ -53,6 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private lazy var about = AboutWindow(updater: updater)
+    private lazy var dictionary = DictionaryWindow()
+
+    @objc private func showDictionary() {
+        dictionary.show()
+    }
 
     @objc private func showAbout() {
         about.show()
@@ -160,21 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(hintItem("Исправить слово или выделенный текст", shortcut: "⌥ Option"))
 
-        // Shown only when there is something in them: empty lists with "(0)" look like a broken feature.
-        if !settings.learnedWords.isEmpty {
-            menu.addItem(wordListItem(
-                "Выученные слова", words: settings.learnedWords,
-                hint: "Слова, исправленные через Option. Нажми на слово, чтобы забыть его.",
-                remove: #selector(forgetLearnedWord(_:)), removeAll: #selector(clearLearnedWords)
-            ))
-        }
-        if !settings.exceptions.isEmpty {
-            menu.addItem(wordListItem(
-                "Исключения", words: settings.exceptions,
-                hint: "Слова, автозамену которых ты отменил. Нажми на слово, чтобы снова исправлять его.",
-                remove: #selector(removeException(_:)), removeAll: #selector(clearExceptions)
-            ))
-        }
+        menu.addItem(item("Словарь…", #selector(showDictionary)))
 
         let indicatorMenu = NSMenu()
         for (title, flags) in [("Буквами: EN / RU", false), ("Флагами: 🇺🇸 / 🇷🇺", true)] {
@@ -234,32 +225,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.keyEquivalentModifierMask = modifiers
         item.target = self
         return item
-    }
-
-    /// Submenu with a word list: clicking a word removes it.
-    private func wordListItem(_ title: String, words: Set<String>, hint: String, remove: Selector, removeAll: Selector) -> NSMenuItem {
-        let parent = NSMenuItem(title: "\(title) (\(words.count))", action: nil, keyEquivalent: "")
-        let submenu = NSMenu()
-        let note = NSMenuItem(title: hint, action: nil, keyEquivalent: "")
-        note.isEnabled = false
-        submenu.addItem(note)
-        submenu.addItem(.separator())
-
-        if words.isEmpty {
-            let empty = NSMenuItem(title: "Пока пусто", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            submenu.addItem(empty)
-        } else {
-            for word in words.sorted() {
-                let wordItem = item(word, remove)
-                wordItem.representedObject = word
-                submenu.addItem(wordItem)
-            }
-            submenu.addItem(.separator())
-            submenu.addItem(item("Удалить все", removeAll))
-        }
-        parent.submenu = submenu
-        return parent
     }
 
     /// Informational item with a shortcut at the right edge, where key equivalents like ⌘Q are drawn.
@@ -348,24 +313,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleExcludedApp(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         settings.setExcluded(id, !settings.isExcluded(id))
-    }
-
-    @objc private func clearExceptions() {
-        settings.clearExceptions()
-    }
-
-    @objc private func clearLearnedWords() {
-        settings.clearLearnedWords()
-    }
-
-    @objc private func forgetLearnedWord(_ sender: NSMenuItem) {
-        guard let word = sender.representedObject as? String else { return }
-        settings.forget(word)
-    }
-
-    @objc private func removeException(_ sender: NSMenuItem) {
-        guard let word = sender.representedObject as? String else { return }
-        settings.removeException(word)
     }
 
     @objc private func toggleLaunchAtLogin() {

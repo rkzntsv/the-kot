@@ -143,6 +143,8 @@ let cases: [(input: String, start: String, want: String)] = [
     ("5П ", "ru", "5G "),
     ("10кг ", "ru", "10кг "),
     ("220в ", "ru", "220в "),
+    ("3d ", "en", "3d "),
+    ("3в ", "ru", "3в "),
     ("рще_ещгкы ", "ru", "hot_tours "),
     ("еуфь ", "ru", "team "),
     ("вуефшды ", "ru", "details "),

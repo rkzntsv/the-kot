@@ -21,8 +21,15 @@ final class AppLayouts {
     }
 
     private func activated(_ id: String?) {
-        // Our own windows (About) don't count: coming back from them keeps the app's layout as it was.
-        guard let id, id != Bundle.main.bundleIdentifier else { return }
+        guard let id else { return }
+        // Our own windows (About) don't count, but the layout of the app being left is saved now:
+        // coming back from them restores it as it was.
+        if id == Bundle.main.bundleIdentifier {
+            if let previous = activeAppID, let language = layouts.current?.language {
+                settings.setLastLayout(language, for: previous)
+            }
+            return
+        }
         // The layout is still the one used in the app being left.
         if let previous = activeAppID, previous != id, let language = layouts.current?.language {
             settings.setLastLayout(language, for: previous)

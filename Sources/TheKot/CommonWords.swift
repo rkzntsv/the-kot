@@ -72,7 +72,9 @@ enum CommonWords {
     /// Units written right after a number: "32px", "5G", "10кг".
     static let units: [String: Set<String>] = [
         "en": ["px", "pt", "em", "rem", "vh", "vw", "dp", "ms", "s", "g", "k", "m", "kb", "mb", "gb", "tb",
-               "hz", "khz", "mhz", "ghz", "fps", "mp", "x", "p"],
+               "hz", "khz", "mhz", "ghz", "fps", "mp", "x", "p",
+               // Not converted either: "3d" ≠ "3в", "1st" ≠ "1ые", "100h" ≠ "100р".
+               "d", "l", "c", "r", "h", "w", "t", "b", "st", "nd", "rd", "th"],
         "ru": ["к", "м", "г", "т", "л", "р", "ч", "с", "в", "д", "кг", "км", "см", "мм", "мл", "кб", "мб", "гб", "тб",
                "шт", "руб", "мин", "сек", "млн", "млрд", "тыс", "гц", "кв", "лет", "го", "й", "х"],
     ]
