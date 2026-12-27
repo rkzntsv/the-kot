@@ -12,6 +12,7 @@ sed -i '' \
     -e 's/    private func handle(type/    func handle(type/' \
     -e 's/return settings.isExcluded(id)/_ = id; return false/' \
     -e 's/event.post(tap: .cghidEventTap)/Screen.apply(event)/' \
+    -e 's/times > 0 \&\& focusedFieldHasSelection() ? 1 : 0/0/' \
     "$build/KeyboardMonitor.swift"
 # Simulated layout instead of the system one.
 sed -i '' \

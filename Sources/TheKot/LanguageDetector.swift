@@ -33,9 +33,11 @@ final class LanguageDetector {
             !CommonWords.keepAsIs.contains(typedCore.lowercased())
         else { return false }
 
-        // Short ALL-CAPS words are acronyms: convert only into a known one ("КГ" → "RU"), keep known ones ("РФ", "API").
+        // Short ALL-CAPS words are acronyms: convert only into a known or learned one ("КГ" → "RU", "СВТ" → "CDN"),
+        // keep known ones ("РФ", "API").
         if isAllCaps(typedCore) && typedCore.count < 4 {
-            return CommonWords.acronyms[alternativeLanguage]?.contains(alternativeCore.uppercased()) == true
+            return (CommonWords.acronyms[alternativeLanguage]?.contains(alternativeCore.uppercased()) == true
+                    || isLearned(alternativeCore, language: alternativeLanguage))
                 && CommonWords.acronyms[typedLanguage]?.contains(typedCore.uppercased()) != true
         }
 

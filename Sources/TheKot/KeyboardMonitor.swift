@@ -38,6 +38,9 @@ final class KeyboardMonitor {
     /// What stands to the left of `lastWord` and of the word being typed.
     private var lastWordContext: Context = .start
     private var currentWordContext: Context = .start
+    /// The words to the left of `lastWord` and of the word being typed, as shown.
+    private var lastWordLeftWord: String?
+    private var currentWordLeftWord: String?
     /// Layout in which `lastWord` was actually typed; converting back into it is an undo, not something to learn.
     private var lastWordTypedLayoutID: String?
     /// `lastWord` was converted automatically, so converting it back makes it an exception.
@@ -75,6 +78,8 @@ final class KeyboardMonitor {
         let strokes: [KeyStroke]
         let layoutID: String
         let leftContext: Context
+        /// The word before it, as shown: "plan" in "plan b".
+        let leftWord: String?
     }
 
     /// How the preceding short word changes: "шт " → "in ".
@@ -318,11 +323,14 @@ final class KeyboardMonitor {
                 if buffer.isEmpty {
                     let leftContext = contextAfterLastWord()
                     if !lastWord.isEmpty, lastWordTrailingSpaces == 1, !lastWordTouched, let lastWordLayoutID {
-                        precedingWord = PrecedingWord(strokes: lastWord, layoutID: lastWordLayoutID, leftContext: lastWordContext)
+                        precedingWord = PrecedingWord(strokes: lastWord, layoutID: lastWordLayoutID,
+                                                      leftContext: lastWordContext, leftWord: lastWordLeftWord)
                     } else {
                         precedingWord = nil
                     }
                     currentWordContext = leftContext
+                    currentWordLeftWord = lastWordTrailingSpaces > 0
+                        ? lastWordLayoutID.flatMap(layouts.layout(id:))?.text(for: lastWord) : nil
                     lastLearned = []
                     logShownLastWord()
                     lastWord = []
@@ -454,6 +462,7 @@ final class KeyboardMonitor {
         lastWordLayoutID = layouts.current?.id
         lastWordTypedLayoutID = lastWordLayoutID
         lastWordContext = currentWordContext
+        lastWordLeftWord = currentWordLeftWord
         lastWordTouched = false
         lastWordAutoConverted = false
 
@@ -604,7 +613,8 @@ final class KeyboardMonitor {
             let original = current.character(for: preceding.strokes[0]),
             preceding.leftContext == .neutral || preceding.leftContext == .language(other.language)
                 || (preceding.leftContext == .start && Self.isNeutral(typed))
-                || Self.neverAlone[current.language]?.contains(original.lowercased()) == true,
+                || Self.neverAlone[current.language]?.contains(original.lowercased()) == true
+                || isConjunctionBetweenWords(original, leftWord: preceding.leftWord, next: typed),
             let converted = other.character(for: preceding.strokes[0]),
             isFrequentShortWord(converted, in: other), !isFrequentShortWord(original, in: current),
             !settings.isException(original)
@@ -624,6 +634,22 @@ final class KeyboardMonitor {
     /// Letters that stand alone in their language almost never, while the other layout gives a frequent word:
     /// "f" → "а", "j" → "о". Not "z" ("gen z"), "b" ("plan b"), "c", "d", "r" and the like.
     private static let neverAlone: [String: Set<String>] = ["en": ["f", "j"]]
+
+    /// "b" between two words is "и" ("Zona b Happ" → "Zona и Happ"), unless the word before names a variant
+    /// ("plan b", "vitamin b"). Single letters and symbols around it keep it: "x b y", "c++ b java", "- b API".
+    private func isConjunctionBetweenWords(_ letter: String, leftWord: String?, next: String) -> Bool {
+        guard letter.lowercased() == "b", let leftWord else { return false }
+        let left = Self.wordCore(leftWord), right = Self.wordCore(next)
+        return left.count >= 2 && left.allSatisfy(\.isLetter) && right.count >= 2 && right.allSatisfy(\.isLetter)
+            && !Self.letterVariantWords.contains(left.lowercased())
+    }
+
+    private static let letterVariantWords: Set<String> = [
+        "plan", "vitamin", "type", "class", "grade", "option", "side", "level", "part", "section", "point", "group",
+        "model", "team", "version", "variant", "tier", "category", "appendix", "figure", "step", "stage", "block",
+        "sheet", "row", "column", "page", "room", "gate", "terminal", "hall", "track", "line", "size", "cup", "zone",
+        "series", "batch", "unit", "case", "item", "phase", "list", "drive", "lane", "floor", "building", "platform",
+    ]
 
     /// Small fixes of a word in its final layout:
     /// - a comma or full stop typed from the other layout: "пирогб" → "пирог,", "приветю" → "привет.";
@@ -894,6 +920,8 @@ final class KeyboardMonitor {
         lastWordLayoutID = nil
         lastWordContext = .start
         currentWordContext = .start
+        lastWordLeftWord = nil
+        currentWordLeftWord = nil
         lastWordTouched = false
         lastWordTypedLayoutID = nil
         lastWordAutoConverted = false
@@ -914,7 +942,27 @@ final class KeyboardMonitor {
     }
 
     private func pressBackspace(times: Int) {
-        pressKey(Key.delete, times: times)
+        // Spotlight and address bars complete the word inline: the suggestion after the cursor is selected,
+        // and the first Backspace only removes it, leaving a letter of the typed word behind.
+        let completion = times > 0 && focusedFieldHasSelection() ? 1 : 0
+        pressKey(Key.delete, times: times + completion)
+    }
+
+    private func focusedFieldHasSelection() -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.05)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return false }
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.05)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID()
+        else { return false }
+        var range = CFRange()
+        return AXValueGetValue(value as! AXValue, .cfRange, &range) && range.length > 0
     }
 
     private func pressKey(_ keyCode: UInt16, flags: CGEventFlags = [], times: Int = 1) {

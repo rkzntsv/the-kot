@@ -59,6 +59,11 @@ let cases: [(input: String, start: String, want: String)] = [
     ("NASA z ", "en", "NASA z "),
     ("- b API ", "en", "- b API "),
     ("c++ b java ", "en", "c++ b java "),
+    ("Zona b Happ ", "en", "Zona и Happ "),
+    ("meta b make ", "en", "meta и make "),
+    ("vitamin b complex ", "en", "vitamin b complex "),
+    ("СВТ ", "ru", "СВТ "),
+    ("ЯЙЧ ⌥ЯЙЧ ", "ru", "ZQX ZQX "),
     // A word unknown in both languages goes with the next word.
     ("ящтф app ", "ru", "zona app "),
     ("ящтф фзз ", "ru", "zona app "),
@@ -165,7 +170,7 @@ let learning: [(input: String, start: String, learned: [String], exception: Stri
     ("cf,nfcrf  ⌥⌥", "en", [], nil),
     ("клятеым\"пьфшдюсщь⌥ ", "ru", ["rkzntsv"], nil),
 ]
-let watched = ["ghbdtn", "ghbd", "прив", "сабтаска", "cf,nfcrf", "rkzntsv"]
+let watched = ["ghbdtn", "ghbd", "прив", "сабтаска", "cf,nfcrf", "rkzntsv", "zqx"]
 
 MainActor.assumeIsolated {
     let layouts = KeyboardLayouts()
