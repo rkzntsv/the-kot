@@ -639,9 +639,12 @@ final class KeyboardMonitor {
     /// ("plan b", "vitamin b"). Single letters and symbols around it keep it: "x b y", "c++ b java", "- b API".
     private func isConjunctionBetweenWords(_ letter: String, leftWord: String?, next: String) -> Bool {
         guard letter.lowercased() == "b", let leftWord else { return false }
+        // Names and identifiers count as words too: "bdui b main-page-frontend".
+        func isWord(_ text: String) -> Bool {
+            text.filter(\.isLetter).count >= 2 && text.allSatisfy { $0.isLetter || $0.isNumber || "-_.".contains($0) }
+        }
         let left = Self.wordCore(leftWord), right = Self.wordCore(next)
-        return left.count >= 2 && left.allSatisfy(\.isLetter) && right.count >= 2 && right.allSatisfy(\.isLetter)
-            && !Self.letterVariantWords.contains(left.lowercased())
+        return isWord(left) && isWord(right) && !Self.letterVariantWords.contains(left.lowercased())
     }
 
     private static let letterVariantWords: Set<String> = [

@@ -61,6 +61,7 @@ let cases: [(input: String, start: String, want: String)] = [
     ("c++ b java ", "en", "c++ b java "),
     ("Zona b Happ ", "en", "Zona и Happ "),
     ("meta b make ", "en", "meta и make "),
+    ("bdui b main-page-frontend ", "en", "bdui и main-page-frontend "),
     ("vitamin b complex ", "en", "vitamin b complex "),
     ("СВТ ", "ru", "СВТ "),
     ("ЯЙЧ ⌥ЯЙЧ ", "ru", "ZQX ZQX "),
