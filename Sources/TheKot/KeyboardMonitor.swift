@@ -698,6 +698,18 @@ final class KeyboardMonitor {
             return converted
         }
 
+        // A comma or full stop typed from the wrong layout after a word that is wrong too: "ьфсб" → "mac,".
+        if word.count >= 3, let last = word.last, current.character(for: last)?.allSatisfy(\.isLetter) == true,
+           let punctuation = other.character(for: last), [",", "."].contains(punctuation),
+           !detector.isText(typed, language: current.language) {
+            let stem = Array(word.dropLast())
+            let stemConverted = other.text(for: stem)
+            if detector.shouldConvert(typed: current.text(for: stem), typedLanguage: current.language,
+                                      alternative: stemConverted, alternativeLanguage: other.language) {
+                return stemConverted + punctuation
+            }
+        }
+
         var stem = word
         var tail = ""
         while let last = stem.last, let character = current.character(for: last),
@@ -948,7 +960,72 @@ final class KeyboardMonitor {
         // Spotlight and address bars complete the word inline: the suggestion after the cursor is selected,
         // and the first Backspace only removes it, leaving a letter of the typed word behind.
         let completion = times > 0 && focusedFieldHasSelection() ? 1 : 0
+        if DebugLog.isEnabled, times > 0 { DebugLog.write("  erase \(times)+\(completion) in \(Self.focusedField().map { "\($0.text.debugDescription) selection=\($0.selection.location),\($0.selection.length) app=\($0.app)" } ?? "?")") }
+        // Spotlight drops Backspaces sent in a row ("нфт" erased three times → "нф"). The typed text is selected
+        // through Accessibility there instead, and the replacement typed next goes over it.
+        if times > 0, completion == 0, selectBeforeCursorInSpotlight(times) {
+            DebugLog.write("  selected \(times) in Spotlight")
+            return
+        }
         pressKey(Key.delete, times: times + completion)
+    }
+
+    private static let spotlightIDs: Set<String> = ["com.apple.Spotlight", "com.apple.campo"]
+
+    private func selectBeforeCursorInSpotlight(_ count: Int) -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.05)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.05)
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(element, &pid) == .success,
+              let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, Self.spotlightIDs.contains(id)
+        else { return false }
+        var value: CFTypeRef?
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cfRange, &range),
+              range.length == 0, range.location >= count
+        else { return false }
+        var wanted = CFRange(location: range.location - count, length: count)
+        guard let newValue = AXValueCreate(.cfRange, &wanted),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, newValue) == .success
+        else { return false }
+        // Make sure Spotlight took it; otherwise fall back to Backspace.
+        var check: CFTypeRef?
+        var applied = CFRange()
+        return AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &check) == .success
+            && check.map { AXValueGetValue($0 as! AXValue, .cfRange, &applied) } == true
+            && applied.location == wanted.location && applied.length == wanted.length
+    }
+
+    /// For the debug log: what the focused field shows and which app owns it. Spotlight is not the frontmost app,
+    /// so this is the only way to tell what happened there.
+    private static func focusedField() -> (app: String, text: String, selection: CFRange)? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.05)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.05)
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid \(pid)"
+        var value: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value)
+        var range = CFRange(location: -1, length: 0)
+        var rangeValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+           let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() {
+            AXValueGetValue(rangeValue as! AXValue, .cfRange, &range)
+        }
+        // Only the end of long texts: enough to see the word just fixed.
+        let text = String(((value as? String) ?? "?").suffix(60))
+        return (app, text, range)
     }
 
     private func focusedFieldHasSelection() -> Bool {
@@ -979,6 +1056,12 @@ final class KeyboardMonitor {
     }
 
     private func type(_ text: String) {
+        if DebugLog.isEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                guard let field = Self.focusedField() else { return }
+                DebugLog.write("  field after typing \(text.debugDescription): \(field.text.debugDescription) selection=\(field.selection.location),\(field.selection.length) app=\(field.app)")
+            }
+        }
         for character in text {
             let utf16 = Array(String(character).utf16)
             for keyDown in [true, false] {
