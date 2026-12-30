@@ -31,7 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
             object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateTitle() }
+            MainActor.assumeIsolated {
+                self?.updateTitle()
+                // With the Globe key the notice comes before the new layout can be read here: look again shortly.
+                for delay in [0.15, 0.5] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updateTitle() }
+                }
+            }
         }
 
         updater.onChange = { [weak self] in self?.updaterChanged() }
@@ -132,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        updateTitle()
         menu.removeAllItems()
         addUpdateItemsOnTop(to: menu)
 
