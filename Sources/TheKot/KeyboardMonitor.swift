@@ -678,11 +678,36 @@ final class KeyboardMonitor {
         return text
     }
 
+    /// A number whose decimal point came from the wrong layout, with an optional unit: "2ю5ь" → "2.5m", "1б5" → "1,5".
+    /// A letter between digits is never meant as a letter.
+    private func mistypedDecimal(_ word: [KeyStroke], from current: KeyboardLayout, to other: KeyboardLayout) -> String? {
+        let typed = word.map { current.character(for: $0) ?? "" }
+        let converted = word.map { other.character(for: $0) ?? "" }
+        func isDigit(_ index: Int) -> Bool { !typed[index].isEmpty && typed[index].allSatisfy(\.isNumber) }
+        let hasSeparator = typed.indices.dropFirst().dropLast().contains { index in
+            typed[index].allSatisfy(\.isLetter) && [".", ","].contains(converted[index])
+                && isDigit(index - 1) && isDigit(index + 1)
+        }
+        guard hasSeparator else { return nil }
+        let text = converted.joined()
+        let number = text.prefix { $0.isNumber || $0 == "." || $0 == "," }
+        guard number.last?.isNumber == true else { return nil }
+        let unit = text.dropFirst(number.count)
+        let typedUnit = typed.joined().dropFirst(number.count)
+        guard unit.allSatisfy(\.isLetter) else { return nil }
+        if !unit.isEmpty {
+            guard CommonWords.units[other.language]?.contains(unit.lowercased()) == true,
+                  CommonWords.units[current.language]?.contains(typedUnit.lowercased()) != true else { return nil }
+        }
+        return text
+    }
+
     /// Text to replace the word with, or nil if it was typed in the right layout.
     /// Trailing punctuation is tried both converted ("rjvgm.nth" → "компьютер") and kept as is ("ghbdtn," → "привет,").
     private func conversion(of word: [KeyStroke], from current: KeyboardLayout, to other: KeyboardLayout) -> String? {
         let typed = current.text(for: word)
         let converted = other.text(for: word)
+        if let decimal = mistypedDecimal(word, from: current, to: other) { return decimal }
         if detector.shouldConvert(typed: typed, typedLanguage: current.language,
                                   alternative: converted, alternativeLanguage: other.language)
             || detector.isMistypedUnit(typed: typed, typedLanguage: current.language,

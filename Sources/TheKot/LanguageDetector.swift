@@ -195,7 +195,8 @@ final class LanguageDetector {
             let parts = text.split(separator: "-").map(String.init)
             return !parts.isEmpty && parts.allSatisfy { isText($0, language: language) }
         }
-        if text.count <= 3, !text.contains("'") {
+        // Apostrophes don't make a short word real: "r'i" is "кэш" typed in English.
+        if text.count <= 3 {
             return CommonWords.short[language]?.contains(text.lowercased()) == true
         }
         return isWord(text, language: language)
